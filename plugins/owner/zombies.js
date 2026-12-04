@@ -54,7 +54,7 @@ async function scan(ctx) {
 export default {
   command: ["zombies"],
   category: "group",
-  description: "Deteksi otomatis akun terhapus di grup (termasuk yang belum pernah /start atau chat (GramJS)). Wajib pakai MTProto untuk full list.rt atau chat), hitung, lalu langsung dikeluarkan. Cukup ketik /zombies",
+  description: "Deteksi dan keluarkan akun terhapus, termasuk yang belum pernah chat atau /start bot. Contoh: /zombies",
   adminOnly: true,
   groupOnly: true,
   cooldown: 15000,
