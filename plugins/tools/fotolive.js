@@ -5,13 +5,17 @@ import os from "os";
 import FormData from "form-data";
 import { formatBytes } from "../../src/lib/util.js";
 import { sendRich, h } from "../../src/lib/rich.js";
+import { Agent as HttpsAgent } from "https";
 
 const API = "https://api.ikyyxd.my.id/tools/fotolive-iphone";
 const MAX_SIZE = 50 * 1024 * 1024; // 50MB
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
+// Force IPv4 untuk hindari ENETUNREACH IPv6
+const ipv4Agent = new HttpsAgent({ family: 4 });
+
 function tempPath(ext = "mp4") {
-  return path.join(os.tmpdir(), `fotolive-\( {Date.now()}- \){Math.random().toString(36).slice(2)}.${ext}`);
+  return path.join(os.tmpdir(), `fotolive-${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`);
 }
 
 async function downloadToFile(ctx, fileId) {
@@ -20,8 +24,10 @@ async function downloadToFile(ctx, fileId) {
 
   const res = await axios.get(link.href, {
     responseType: "arraybuffer",
-    timeout: 90000,
+    timeout: 120000,
     maxContentLength: MAX_SIZE + 1024 * 1024,
+    httpsAgent: ipv4Agent,
+    headers: { "User-Agent": UA },
   });
 
   const buffer = Buffer.from(res.data);
@@ -34,6 +40,25 @@ async function downloadToFile(ctx, fileId) {
 
 const UPLOADERS = [
   {
+    name: "tmpfiles",
+    async upload(filePath) {
+      const form = new FormData();
+      form.append("file", fs.createReadStream(filePath), {
+        filename: "video.mp4",
+        contentType: "video/mp4",
+      });
+      const { data } = await axios.post("https://tmpfiles.org/api/v1/upload", form, {
+        timeout: 180000,
+        maxBodyLength: Infinity,
+        httpsAgent: ipv4Agent,
+        headers: { ...form.getHeaders(), "User-Agent": UA },
+      });
+      let url = data?.data?.url || "";
+      if (url) url = url.replace("tmpfiles.org/", "tmpfiles.org/dl/");
+      return url;
+    },
+  },
+  {
     name: "litterbox",
     async upload(filePath) {
       const form = new FormData();
@@ -44,8 +69,9 @@ const UPLOADERS = [
         contentType: "video/mp4",
       });
       const { data } = await axios.post("https://litterbox.catbox.moe/resources/internals/api.php", form, {
-        timeout: 150000,
+        timeout: 180000,
         maxBodyLength: Infinity,
+        httpsAgent: ipv4Agent,
         headers: { ...form.getHeaders(), "User-Agent": UA },
       });
       return typeof data === "string" ? data.trim() : "";
@@ -61,38 +87,24 @@ const UPLOADERS = [
         contentType: "video/mp4",
       });
       const { data } = await axios.post("https://catbox.moe/user/api.php", form, {
-        timeout: 150000,
+        timeout: 180000,
         maxBodyLength: Infinity,
+        httpsAgent: ipv4Agent,
         headers: { ...form.getHeaders(), "User-Agent": UA },
       });
       return typeof data === "string" ? data.trim() : "";
     },
   },
-  {
-    name: "uguu",
-    async upload(filePath) {
-      const form = new FormData();
-      form.append("files[]", fs.createReadStream(filePath), {
-        filename: "video.mp4",
-        contentType: "video/mp4",
-      });
-      const { data } = await axios.post("https://uguu.se/upload?output=json", form, {
-        timeout: 150000,
-        maxBodyLength: Infinity,
-        headers: { ...form.getHeaders(), "User-Agent": UA },
-      });
-      return data?.files?.[0]?.url || "";
-    },
-  },
 ];
 
 async function callFotoliveApi(publicUrl) {
-  const apiUrl = `\( {API}?url= \){encodeURIComponent(publicUrl)}`;
+  const apiUrl = `${API}?url=${encodeURIComponent(publicUrl)}`;
 
   const res = await axios.get(apiUrl, {
     responseType: "arraybuffer",
     timeout: 180000,
     maxContentLength: 100 * 1024 * 1024,
+    httpsAgent: ipv4Agent,
     headers: { "User-Agent": UA },
     validateStatus: () => true,
   });
@@ -129,6 +141,7 @@ async function callFotoliveApi(publicUrl) {
       responseType: "arraybuffer",
       timeout: 120000,
       maxContentLength: 100 * 1024 * 1024,
+      httpsAgent: ipv4Agent,
       headers: { "User-Agent": UA },
     });
     buf = Buffer.from(dl.data);
@@ -159,7 +172,7 @@ async function processFotolive(inputPath) {
     } catch (e) {
       console.error(`[FOTOLIVE] API via ${up.name}:`, e.message);
       lastErr = e;
-      if (!/unduh|download|link|url|fetch|timeout|ECONN|ENOTFOUND/i.test(String(e.message))) throw e;
+      if (!/unduh|download|link|url|fetch|timeout|ECONN|ENOTFOUND|EAI_AGAIN/i.test(String(e.message))) throw e;
     }
   }
 
